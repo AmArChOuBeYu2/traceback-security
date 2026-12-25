@@ -8,6 +8,8 @@
 
 > **Tagline:** "50,000 log lines. One attacker. Every claim proven."
 
+**[🚀 Live Demo — Open TRACEBACK](https://traceeback.vercel.app/)**
+
 **TRACEBACK** turns raw, un-correlated security logs into evidence-linked attack stories. It detects suspicious activity, correlates related events across users, IPs, and hosts, explains multi-stage incidents, and lets security analysts verify narrative claims against exact raw log receipts in real time.
 
 ---
