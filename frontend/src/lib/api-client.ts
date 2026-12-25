@@ -15,6 +15,15 @@ export type {
 };
 export * from "./types";
 
+export type DataSource = "live" | "demo" | "upload" | "unavailable";
+
+export interface DataResult<T> {
+  data: T;
+  source: DataSource;
+  elapsedMs: number;
+  datasetMode: "main" | "heldout" | "upload";
+}
+
 const ENGINE_URL = process.env.NEXT_PUBLIC_ENGINE_URL || "http://localhost:8000";
 
 // ─── Demo fallback helpers ──────────────────────────────────────
@@ -45,16 +54,21 @@ async function loadDemoEngine(): Promise<DetectionResponse> {
 
 async function loadDemoLogs(): Promise<{ total_matched: number; logs: RawLogEntry[] }> {
   if (_demoLogs) return _demoLogs;
-  const res = await fetch("/demo/sample_logs.json");
+  const res = await fetch("/demo/logs.json");
   _demoLogs = await res.json();
   return _demoLogs!;
 }
 
 // ─── Backend connectivity ───────────────────────────────────────
 let _backendAvailable: boolean | null = null;
+let _backendCheckedAt = 0;
+const BACKEND_CACHE_TTL_MS = 10_000;
 
 export async function isBackendAvailable(): Promise<boolean> {
-  if (_backendAvailable !== null) return _backendAvailable;
+  const now = Date.now();
+  if (_backendAvailable !== null && now - _backendCheckedAt < BACKEND_CACHE_TTL_MS) {
+    return _backendAvailable;
+  }
   try {
     const res = await fetch(`${ENGINE_URL}/health`, {
       signal: AbortSignal.timeout(3000),
@@ -64,11 +78,13 @@ export async function isBackendAvailable(): Promise<boolean> {
   } catch {
     _backendAvailable = false;
   }
+  _backendCheckedAt = Date.now();
   return _backendAvailable;
 }
 
 export function resetBackendCache() {
   _backendAvailable = null;
+  _backendCheckedAt = 0;
 }
 
 // ─── Health ─────────────────────────────────────────────────────
@@ -85,18 +101,54 @@ export async function fetchEngineHealth(): Promise<HealthResponse> {
   }
 }
 
-// ─── Analyze Logs ───────────────────────────────────────────────
-export async function analyzeLogs(
-  rawLogs?: RawLogEntry[]
-): Promise<CorrelatedIncident> {
+function getActiveDatasetMode(datasetName?: string, hasRawLogs?: boolean): "main" | "heldout" | "upload" {
+  if (hasRawLogs) return "upload";
+  if (datasetName === "benchmark_heldout" || datasetName === "heldout") return "heldout";
+  if (typeof window !== "undefined") {
+    const m = sessionStorage.getItem("traceback_mode");
+    if (m === "heldout") return "heldout";
+    if (m === "upload") return "upload";
+  }
+  return "main";
+}
+
+// ─── Analyze Logs (with provenance metadata) ────────────────────
+export async function analyzeLogsWithMeta(
+  rawLogs?: RawLogEntry[],
+  datasetName?: string
+): Promise<DataResult<CorrelatedIncident>> {
+  const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
+  const hasRaw = Boolean(rawLogs && rawLogs.length > 0);
+  const datasetMode = getActiveDatasetMode(datasetName, hasRaw);
+
+  // Preserve uploaded incident across route navigation when explicitly in upload mode
+  if (!rawLogs && !datasetName && typeof window !== "undefined") {
+    const mode = sessionStorage.getItem("traceback_mode");
+    if (mode === "upload") {
+      const saved = sessionStorage.getItem("traceback_last_incident");
+      if (saved) {
+        try {
+          const savedSource = (sessionStorage.getItem("traceback_last_source") as DataSource) || "upload";
+          const elapsed = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
+          return { data: JSON.parse(saved) as CorrelatedIncident, source: savedSource, elapsedMs: Math.round(elapsed), datasetMode: "upload" };
+        } catch {
+          sessionStorage.removeItem("traceback_last_incident");
+        }
+      }
+    }
+  }
+
+  const resolvedDataset =
+    datasetName || (datasetMode === "heldout" ? "benchmark_heldout" : "benchmark_52k");
+
   const live = await isBackendAvailable();
   if (live) {
     try {
       const body: Record<string, unknown> = {};
-      if (rawLogs && rawLogs.length > 0) {
+      if (hasRaw) {
         body.raw_logs = rawLogs;
       } else {
-        body.dataset_name = "benchmark_52k";
+        body.dataset_name = resolvedDataset;
       }
       const res = await fetch(`${ENGINE_URL}/api/analyze`, {
         method: "POST",
@@ -104,19 +156,51 @@ export async function analyzeLogs(
         body: JSON.stringify(body),
         cache: "no-store",
       });
-      if (!res.ok) throw new Error(res.statusText);
-      return await res.json();
-    } catch {
-      return loadDemoIncident();
+      if (!res.ok) {
+        let errDetail = res.statusText || "Backend request failed";
+        try {
+          const errJson = await res.json();
+          if (errJson?.detail) errDetail = String(errJson.detail);
+        } catch {
+          // ignore non-json error body
+        }
+        throw new Error(errDetail);
+      }
+      const data = (await res.json()) as CorrelatedIncident;
+      const elapsed = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
+      return { data, source: "live", elapsedMs: Math.round(elapsed), datasetMode };
+    } catch (err) {
+      // Do not silently hide errors for custom uploaded files when backend is live
+      if (hasRaw) {
+        throw err;
+      }
+      const data = await loadDemoIncident();
+      const elapsed = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
+      return { data, source: "demo", elapsedMs: Math.round(elapsed), datasetMode };
     }
   }
-  return loadDemoIncident();
+
+  if (hasRaw) {
+    throw new Error("Backend engine is offline. Start the FastAPI server on port 8000 to analyze custom uploaded files, or load the offline sample benchmark.");
+  }
+
+  const data = await loadDemoIncident();
+  const elapsed = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
+  return { data, source: "demo", elapsedMs: Math.round(elapsed), datasetMode };
+}
+
+export async function analyzeLogs(
+  rawLogs?: RawLogEntry[],
+  datasetName?: string
+): Promise<CorrelatedIncident> {
+  const result = await analyzeLogsWithMeta(rawLogs, datasetName);
+  return result.data;
 }
 
 // ─── Engine Detect & Correlate ──────────────────────────────────
-export async function detectAndCorrelate(
+export async function detectAndCorrelateWithMeta(
   datasetType: string = "main"
-): Promise<DetectionResponse> {
+): Promise<{ data: DetectionResponse | null; source: DataSource }> {
   const live = await isBackendAvailable();
   if (live) {
     try {
@@ -127,19 +211,35 @@ export async function detectAndCorrelate(
         cache: "no-store",
       });
       if (!res.ok) throw new Error(res.statusText);
-      return await res.json();
+      return { data: await res.json(), source: "live" };
     } catch {
-      return loadDemoEngine();
+      // fall through
     }
   }
+  // Only the main benchmark fixture exists offline; never mislabel it as held-out
+  if (datasetType !== "main") {
+    return { data: null, source: "unavailable" };
+  }
+  return { data: await loadDemoEngine(), source: "demo" };
+}
+
+export async function detectAndCorrelate(
+  datasetType: string = "main"
+): Promise<DetectionResponse> {
+  const res = await detectAndCorrelateWithMeta(datasetType);
+  if (res.data) return res.data;
   return loadDemoEngine();
 }
 
 // ─── Raw Logs ───────────────────────────────────────────────────
-export async function fetchRawLogs(
+export async function fetchRawLogsWithMeta(
   eventIds?: string[],
   limit: number = 50
-): Promise<{ total_matched: number; logs: RawLogEntry[] }> {
+): Promise<{ total_matched: number; logs: RawLogEntry[]; source: DataSource }> {
+  if (Array.isArray(eventIds) && eventIds.length === 0) {
+    return { total_matched: 0, logs: [], source: "live" };
+  }
+
   const live = await isBackendAvailable();
   if (live) {
     try {
@@ -152,34 +252,47 @@ export async function fetchRawLogs(
         cache: "no-store",
       });
       if (!res.ok) throw new Error(res.statusText);
-      return await res.json();
+      const data = await res.json();
+      return { total_matched: data.total_matched, logs: data.logs, source: "live" };
     } catch {
-      return loadDemoLogs();
+      // fall through to demo fixture
     }
   }
 
-  // Demo mode: filter by eventIds if provided
   const demo = await loadDemoLogs();
   if (eventIds && eventIds.length > 0) {
     const idSet = new Set(eventIds);
     const filtered = demo.logs.filter((l) => idSet.has(l.event_id));
-    return { total_matched: filtered.length, logs: filtered.slice(0, limit) };
+    return { total_matched: filtered.length, logs: filtered.slice(0, limit), source: "demo" };
   }
-  return { total_matched: demo.logs.length, logs: demo.logs.slice(0, limit) };
+  return { total_matched: demo.logs.length, logs: demo.logs.slice(0, limit), source: "demo" };
+}
+
+export async function fetchRawLogs(
+  eventIds?: string[],
+  limit: number = 50
+): Promise<{ total_matched: number; logs: RawLogEntry[] }> {
+  const res = await fetchRawLogsWithMeta(eventIds, limit);
+  return { total_matched: res.total_matched, logs: res.logs };
 }
 
 // ─── Scorecard ──────────────────────────────────────────────────
-export async function fetchScorecard(): Promise<Scorecard | null> {
+export async function fetchScorecardWithMeta(): Promise<{ data: Scorecard | null; source: DataSource }> {
   const live = await isBackendAvailable();
   if (live) {
     try {
       const res = await fetch(`${ENGINE_URL}/api/scorecard`, { cache: "no-store" });
       if (!res.ok) throw new Error(res.statusText);
-      return await res.json();
+      return { data: await res.json(), source: "live" };
     } catch {
       /* fall through */
     }
   }
   const demo = await loadDemoIncident();
-  return demo.scorecard;
+  return { data: demo.scorecard, source: "demo" };
+}
+
+export async function fetchScorecard(): Promise<Scorecard | null> {
+  const res = await fetchScorecardWithMeta();
+  return res.data;
 }

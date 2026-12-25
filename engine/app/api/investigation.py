@@ -1,12 +1,15 @@
 from typing import List, Optional
-from fastapi import APIRouter, Query, HTTPException, UploadFile, File
+from fastapi import APIRouter, Query, HTTPException
 from app.models.schemas import (
     CorrelatedIncident,
     Scorecard,
     RawLogEntry,
     AnalysisRequest,
 )
-from app.services.dataset_generator import generate_benchmark_52k_dataset
+from app.services.dataset_generator import (
+    generate_benchmark_52k_dataset,
+    generate_heldout_dataset,
+)
 from app.services.normalizer import LogNormalizer
 from app.services.baseline import BaselineEngine
 from app.services.detectors import DeterministicDetectors
@@ -20,19 +23,27 @@ _cached_dataset: List[RawLogEntry] = []
 _cached_incident: Optional[CorrelatedIncident] = None
 
 
+def _run_pipeline(logs: List[RawLogEntry]) -> CorrelatedIncident:
+    normalized = LogNormalizer.normalize_batch(logs)
+    _baselines = BaselineEngine.calculate_baselines(normalized)
+    alerts, decoys = DeterministicDetectors.analyze_logs(normalized)
+    incident = IncidentCorrelator.correlate_alerts(alerts, len(logs), decoys)
+    validation = CitationValidator.validate_narrative(incident.narrative, logs)
+    if incident.alert_ids and validation:
+        verified = sum(1 for ok in validation.values() if ok)
+        incident.scorecard.citation_accuracy_percentage = round(
+            (verified / len(validation)) * 100.0, 2
+        )
+    elif not incident.alert_ids:
+        incident.scorecard.citation_accuracy_percentage = 0.0
+    return incident
+
+
 def get_or_create_analysis():
     global _cached_dataset, _cached_incident
     if not _cached_dataset or not _cached_incident:
-        # Load default 52k benchmark dataset
         _cached_dataset = generate_benchmark_52k_dataset()
-        normalized = LogNormalizer.normalize_batch(_cached_dataset)
-        _baselines = BaselineEngine.calculate_baselines(normalized)
-        alerts, decoys = DeterministicDetectors.analyze_logs(normalized)
-        incident = IncidentCorrelator.correlate_alerts(
-            alerts, len(_cached_dataset), decoys
-        )
-        CitationValidator.validate_narrative(incident.narrative, _cached_dataset)
-        _cached_incident = incident
+        _cached_incident = _run_pipeline(_cached_dataset)
 
     return _cached_dataset, _cached_incident
 
@@ -45,17 +56,17 @@ def run_analysis(request: Optional[AnalysisRequest] = None):
     """
     global _cached_dataset, _cached_incident
 
-    if request and request.raw_logs:
+    if request and request.raw_logs is not None:
+        if len(request.raw_logs) == 0:
+            raise HTTPException(status_code=400, detail="raw_logs cannot be empty")
         logs = request.raw_logs
+    elif request and request.dataset_name in ("heldout", "benchmark_heldout"):
+        logs = generate_heldout_dataset()
     else:
         logs = generate_benchmark_52k_dataset()
 
     _cached_dataset = logs
-    normalized = LogNormalizer.normalize_batch(logs)
-    _baselines = BaselineEngine.calculate_baselines(normalized)
-    alerts, decoys = DeterministicDetectors.analyze_logs(normalized)
-    incident = IncidentCorrelator.correlate_alerts(alerts, len(logs), decoys)
-    CitationValidator.validate_narrative(incident.narrative, logs)
+    incident = _run_pipeline(logs)
     _cached_incident = incident
 
     return incident
@@ -83,21 +94,31 @@ def get_raw_logs(
 ):
     dataset, _ = get_or_create_analysis()
 
-    target_ids = set(event_ids.split(",")) if event_ids else None
+    target_ids = (
+        {eid.strip() for eid in event_ids.split(",") if eid.strip()}
+        if event_ids
+        else None
+    )
+    query_lower = q.lower() if q else None
 
     results = []
+    total_matched = 0
     for log in dataset:
-        if target_ids and log.event_id not in target_ids:
+        if target_ids is not None and log.event_id not in target_ids:
             continue
-        if q and q.lower() not in log.raw_text.lower() and q.lower() not in log.event_id.lower():
+        if (
+            query_lower
+            and query_lower not in log.raw_text.lower()
+            and query_lower not in log.event_id.lower()
+        ):
             continue
-        results.append(log)
-        if len(results) >= limit:
-            break
+        total_matched += 1
+        if len(results) < limit:
+            results.append(log)
 
     return {
-        "total_matched": len(results),
-        "logs": results
+        "total_matched": total_matched,
+        "logs": results,
     }
 
 

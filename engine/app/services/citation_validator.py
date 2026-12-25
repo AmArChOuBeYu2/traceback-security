@@ -16,8 +16,11 @@ class CitationValidator:
         validation_results = {}
 
         for claim in narrative:
-            # Check if all cited evidence IDs exist in dataset
-            all_valid = all(ev_id in valid_event_ids for ev_id in claim.evidence_event_ids)
+            # A claim is only verified if it cites at least one event ID and all cited IDs exist
+            all_valid = bool(claim.evidence_event_ids) and all(
+                isinstance(ev_id, str) and ev_id in valid_event_ids
+                for ev_id in claim.evidence_event_ids
+            )
             claim.is_verified = all_valid
             validation_results[claim.claim_id] = all_valid
 

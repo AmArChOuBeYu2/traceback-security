@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
-import { Navbar } from "@/components/layout/navbar";
+import { AppShell } from "@/components/layout/app-shell";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -16,9 +16,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "TRACEBACK | Evidence-Linked Security Log Investigation",
+  title: "TRACEBACK — Evidence-Linked Security Investigation",
   description:
-    "50,000 log lines. One attacker. Every claim proven. TRACEBACK transforms raw security logs into evidence-locked incident narratives.",
+    "Transform raw security logs into correlated attack incidents with verifiable raw-log citations, attack replay, and benchmark evaluation.",
 };
 
 export default function RootLayout({
@@ -27,15 +27,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="dark" style={{ background: "#080c14" }}>
+    <html lang="en" className="dark">
       <body
-        className={`${inter.variable} ${jetbrainsMono.variable} min-h-screen bg-cyber-grid antialiased`}
-        style={{ background: "#080c14", color: "#e2e8f0", fontFamily: "var(--font-inter), Inter, system-ui, sans-serif" }}
+        className={`${inter.variable} ${jetbrainsMono.variable} min-h-screen bg-background text-slate-100 antialiased`}
       >
-        <Navbar />
-        <main className="max-w-[1440px] mx-auto px-4 md:px-6 py-6 md:py-8">
-          {children}
-        </main>
+        <AppShell>{children}</AppShell>
       </body>
     </html>
   );

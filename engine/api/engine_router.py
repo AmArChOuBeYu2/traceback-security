@@ -31,17 +31,49 @@ def detect_and_correlate(req: Optional[DetectionRequest] = None):
     dataset_name = req.dataset_type if req else "main"
     seed = 42 if dataset_name == "main" else 1337
 
-    if req and req.events:
+    if req and req.events is not None:
+        from detectors.rule_detectors import (
+            PasswordSprayDetector,
+            SuccessAfterFailuresDetector,
+            ImpossibleTravelDetector,
+            BaselineDeviationDetector,
+            PrivilegeEscalationDetector,
+            ExfiltrationOutlierDetector,
+        )
+        from correlation.entity_graph import EntityGraphCorrelator
+
         events = req.events
-        # Create dummy manifest for custom events
-        gen = SyntheticLogGenerator(seed=seed, total_target_events=len(events))
-        _, manifest = gen.generate()
+        detectors = [
+            PasswordSprayDetector(min_failures=10, min_users=2),
+            SuccessAfterFailuresDetector(failure_threshold=3),
+            ImpossibleTravelDetector(),
+            BaselineDeviationDetector(),
+            PrivilegeEscalationDetector(),
+            ExfiltrationOutlierDetector(z_score_threshold=3.5),
+        ]
+        findings: List[Finding] = []
+        for det in detectors:
+            findings.extend(det.detect(events))
+        incidents = EntityGraphCorrelator.correlate_findings(findings, events)
+        cleared = ClearedActivityHandler.identify_cleared_activities(events)
+        flagged_ids = {eid for f in findings for eid in f.event_ids}
+        total = len(events)
+        metrics = EvaluationMetrics(
+            true_positives=0,
+            false_positives=0,
+            false_negatives=0,
+            true_negatives=0,
+            precision=0.0,
+            recall=0.0,
+            f1_score=0.0,
+            time_to_detect_seconds=0.0,
+            event_reduction_percentage=round(((max(0, total - len(flagged_ids))) / max(1, total)) * 100.0, 2) if total else 0.0,
+        )
     else:
         gen = SyntheticLogGenerator(seed=seed, total_target_events=52149, dataset_name=f"benchmark_{dataset_name}")
         events, manifest = gen.generate()
-
-    findings, incidents, metrics = DetectionEvaluationHarness.run_evaluation(events, manifest)
-    cleared = ClearedActivityHandler.identify_cleared_activities(events)
+        findings, incidents, metrics = DetectionEvaluationHarness.run_evaluation(events, manifest)
+        cleared = ClearedActivityHandler.identify_cleared_activities(events)
 
     return DetectionResponse(
         findings_count=len(findings),

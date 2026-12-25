@@ -29,43 +29,62 @@ class LogNormalizer:
                 dest_ip = ip_matches[1]
 
         # Extract User
-        user_match = re.search(r"\buser[=:\s]+([a-zA-Z0-9_\-]+)\b", raw, re.IGNORECASE)
-        if user_match:
+        sudo_user_match = re.search(r"\bsudo:\s+([a-zA-Z0-9_\-]+)\s*:", raw)
+        for_invalid_match = re.search(r"\bfor\s+invalid\s+user\s+([a-zA-Z0-9_\-]+)\b", raw, re.IGNORECASE)
+        for_user_match = re.search(r"\b(?:Accepted|Failed)\s+(?:password|publickey)\s+for\s+(?:user\s+)?([a-zA-Z0-9_\-]+)\b", raw, re.IGNORECASE)
+        user_match = re.search(r"\buser[=:]\s*([a-zA-Z0-9_\-]+)\b", raw, re.IGNORECASE)
+        if sudo_user_match:
+            user = sudo_user_match.group(1)
+        elif for_invalid_match:
+            user = for_invalid_match.group(1)
+        elif for_user_match:
+            user = for_user_match.group(1)
+        elif user_match:
             user = user_match.group(1)
-        elif "for invalid user" in raw:
-            user = "admin"
-        elif "Accepted password for" in raw or "Accepted publickey for" in raw:
-            parts = raw.split("for ")
-            if len(parts) > 1:
-                user = parts[1].split()[0]
 
         # Extract Hostname
-        host_match = re.search(r"\bhost[=:\s]+([a-zA-Z0-9_\-]+)\b", raw, re.IGNORECASE)
-        if host_match:
+        on_host_match = re.search(r"\bon\s+host\s+([a-zA-Z0-9_.\-]+)\b", raw, re.IGNORECASE)
+        host_match = re.search(r"\bhost[=:]\s*([a-zA-Z0-9_.\-]+)\b", raw, re.IGNORECASE)
+        if on_host_match:
+            hostname = on_host_match.group(1)
+        elif host_match:
             hostname = host_match.group(1)
-        elif "prod-bastion-01" in raw:
-            hostname = "prod-bastion-01"
-        elif "prod-db-01" in raw:
-            hostname = "prod-db-01"
+        else:
+            known_host = re.search(r"\b((?:prod|app|cloud|db|web)-[a-zA-Z0-9_\-]+)\b", raw)
+            if known_host:
+                hostname = known_host.group(1)
 
         # Determine Event Type & Action
-        if "Failed password" in raw:
+        raw_lower = raw.lower()
+        if "failed password" in raw_lower:
             event_type = "ssh_authentication_failure"
             action = "FAILURE"
-        elif "Accepted password" in raw or "Accepted publickey" in raw:
+        elif "accepted password" in raw_lower or "accepted publickey" in raw_lower:
             event_type = "ssh_authentication_success"
             action = "SUCCESS"
-        elif "sudo:" in raw:
+        elif "sudo:" in raw_lower or "mimikatz" in raw_lower:
             event_type = "privilege_escalation"
             action = "EXECUTE"
-        elif "mimikatz" in raw or "mysqldump" in raw:
-            event_type = "suspicious_process_creation"
+            if "mimikatz" in raw_lower:
+                process = "mimikatz"
+        elif (
+            "mysqldump" in raw_lower
+            or ("file_creation" in raw_lower and "/tmp/" in raw_lower and any(ext in raw_lower for ext in (".dump", ".tar.gz", ".zip", ".sql")))
+        ):
+            event_type = "data_staging"
             action = "EXECUTE"
-            process = "mimikatz" if "mimikatz" in raw else "mysqldump"
-        elif "dns_query" in raw:
+            process = "mysqldump" if "mysqldump" in raw_lower else None
+        elif "dns_query" in raw_lower:
             event_type = "dns_query"
             action = "ALLOW"
-            if "c2-exfil-node" in raw:
+            q_match = re.search(r"\bquery=([^\s]+)", raw, re.IGNORECASE)
+            query_val = q_match.group(1).lower() if q_match else ""
+            is_txt = "record_type=txt" in raw_lower
+            if (
+                "c2-exfil-node" in raw_lower
+                or (is_txt and any(tok in query_val for tok in ("exfil", "attacker", "chunk-", "c2-")))
+                or (is_txt and len(query_val) > 45)
+            ):
                 event_type = "dns_tunneling_exfiltration"
 
         return NormalizedLog(

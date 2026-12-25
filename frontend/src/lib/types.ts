@@ -47,7 +47,7 @@ export interface Scorecard {
   decoy_flagged?: number;
   decoy_cleared?: number;
   decoy_clearance_rate?: number;
-  decoys_cleared: number;
+  decoys_cleared?: number;
   noise_reduction_percentage: number;
   citation_accuracy_percentage: number;
   estimated_triage_minutes_saved: number;

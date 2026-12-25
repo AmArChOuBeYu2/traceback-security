@@ -3,26 +3,26 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyber-cyan disabled:pointer-events-none disabled:opacity-50 tracking-wide cursor-pointer",
+  "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60 focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-45 cursor-pointer",
   {
     variants: {
       variant: {
         default:
-          "bg-cyber-cyan text-cyber-dark hover:bg-cyber-cyan/90 font-semibold shadow-cyan-glow",
+          "bg-sky-500 text-slate-950 hover:bg-sky-400 font-semibold",
         destructive:
-          "bg-cyber-red text-white hover:bg-cyber-red/90 shadow-red-glow",
+          "bg-rose-600 text-white hover:bg-rose-500 font-medium",
         outline:
-          "border border-slate-700 bg-surface/50 text-slate-200 hover:bg-surface-hover hover:border-cyber-cyan/50",
+          "border border-line bg-surface-elevated text-slate-200 hover:bg-surface-hover hover:border-line-strong",
         ghost:
-          "text-slate-300 hover:bg-slate-800/60 hover:text-cyber-cyan",
+          "text-slate-300 hover:bg-surface-hover hover:text-slate-100",
         cyber:
-          "border border-cyber-cyan/40 bg-cyber-cyan/10 text-cyber-cyan hover:bg-cyber-cyan/20 hover:border-cyber-cyan shadow-cyan-glow",
+          "border border-sky-500/35 bg-sky-500/12 text-sky-300 hover:bg-sky-500/20 hover:border-sky-400/50",
       },
       size: {
         default: "h-9 px-4 py-2",
         sm: "h-8 rounded-md px-3 text-xs",
-        lg: "h-11 rounded-md px-8 text-base",
-        icon: "h-9 w-9",
+        lg: "h-10 rounded-md px-5 text-sm",
+        icon: "h-8 w-8",
       },
     },
     defaultVariants: {
@@ -41,8 +41,9 @@ export interface ButtonProps
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant, size, asChild = false, children, ...props }, ref) => {
     if (asChild && React.isValidElement(children)) {
-      return React.cloneElement(children as React.ReactElement<any>, {
-        className: cn(buttonVariants({ variant, size, className }), (children.props as any).className),
+      const childProps = children.props as { className?: string };
+      return React.cloneElement(children as React.ReactElement<{ className?: string }>, {
+        className: cn(buttonVariants({ variant, size, className }), childProps.className),
         ...props,
       });
     }

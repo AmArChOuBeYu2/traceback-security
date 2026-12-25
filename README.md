@@ -1,7 +1,7 @@
 # TRACEBACK 🛡️
 
 ![Build Status](https://img.shields.io/badge/build-passing-brightgreen?style=for-the-badge&logo=github)
-![Tests](https://img.shields.io/badge/tests-23%2F23%20passing-success?style=for-the-badge&logo=pytest)
+![Tests](https://img.shields.io/badge/tests-24%2F24%20passing-success?style=for-the-badge&logo=pytest)
 ![Frontend](https://img.shields.io/badge/Frontend-Next.js%2015%20%7C%20TypeScript-black?style=for-the-badge&logo=nextdotjs)
 ![Backend](https://img.shields.io/badge/Backend-FastAPI%20%7C%20Python%203.14-blue?style=for-the-badge&logo=fastapi)
 ![License](https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge)
@@ -34,20 +34,20 @@ Rather than treating single alerts as the unit of work, TRACEBACK treats the **u
 ## ⚡ Why TRACEBACK is Different
 
 ### 1. Evidence-Locked Narrative
-Every sentence in a TRACEBACK incident story is bound to explicit raw `event_id` receipts. Click any claim sentence — the underlying raw log lines light up instantly in the log viewer. The built-in **Citation Validator** programmatically verifies that every cited event ID exists in the original dataset, guaranteeing a **Zero Hallucination Score**.
+Every factual claim in a TRACEBACK incident story is bound to explicit raw `event_id` receipts. Click any claim sentence — the underlying raw log lines load in the receipt viewer. The built-in **Citation Validator** verifies that every claim has at least one cited event ID and that all cited event IDs exist in the analyzed dataset (empty or fabricated IDs fail verification).
 
 ### 2. Cross-Entity Correlation Engine
 TRACEBACK connects entities across three dimensions:
 
 $$\text{User} \longleftrightarrow \text{Source IP} \longleftrightarrow \text{Host}$$
 
-It correlates activity over temporal windows and maps events to MITRE ATT&CK stages (Initial Access → Privilege Escalation → Lateral Movement → Staging → Exfiltration).
+It correlates activity across shared entities and maps events to MITRE ATT&CK stages (Initial Access → Privilege Escalation → Lateral Movement → Staging → Exfiltration).
 
 ### 3. Auditable Evaluation Harness & Metric Semantics
-TRACEBACK programmatically measures evaluation metrics against ground-truth labels, clearly distinguishing:
-- **Raw Event Noise Reduction (98.83%)**: Compression of 52,149 raw event streams down to relevant evidence event sets.
-- **Explicit Decoy Clearance Rate (56.50%)**: Proportion of explicitly labeled benign decoy events evaluated and correctly not escalated to incident status.
-- **Detector Recall (100.0%)**: Zero missed ground-truth attack stages across both benchmark and secondary held-out datasets.
+TRACEBACK programmatically measures evaluation metrics against ground-truth labels in the evaluation harness (`/api/engine/detect-and-correlate`), clearly distinguishing:
+- **Raw Event Noise Reduction (98.83% main / 99.26% held-out)**: Compression of 52,149 raw event streams down to flagged evidence event sets (`(total - flagged) / total`). Live `/api/analyze` returns 50 alerts / 149 unique evidence events (`99.71%` reduction).
+- **Explicit Decoy Clearance Rate (56.50% main: 200/354 | 59.63% held-out: 350/587)**: Proportion of explicitly labeled benign decoy events evaluated and not flagged by detectors.
+- **Detector Recall (100.0%) & Precision (74.67% main / 38.76% held-out)**: Zero missed ground-truth attack events across both synthetic benchmark seeds (`42` and `1337`), reported honestly alongside false-positive counts.
 
 ---
 
@@ -55,12 +55,12 @@ TRACEBACK programmatically measures evaluation metrics against ground-truth labe
 
 | Capability | Technical Details |
 |---|---|
-| **Multi-Format Log Ingestion** | Supports `.csv`, `.json`, `.jsonl`, and `syslog`/`auth.log` formats with automatic layout detection and error handling. |
-| **Deterministic Rule Detectors** | 6 zero-hallucination detectors covering SSH Brute Force (`T1110`), Success After Failure (`T1078`), Sudo/Mimikatz PrivEsc (`T1078`), SSH Lateral Pivots (`T1021`), Data Staging (`T1074`), and DNS Exfiltration (`T1071.004`). |
-| **Event Noise Reduction Funnel** | Visually compresses 52,149 raw log events down to 1 evidence-locked incident story. |
-| **Interactive Attack Replay** | Step-by-step playback with Play/Pause/Scrub controls, updating entity graph nodes and log line highlights in real time. |
-| **Cleared Decoys Panel** | Explicitly documents why non-malicious background noise (cron jobs, routine health checks) was filtered out. |
-| **Offline Demo Mode** | Automatic fallback to pre-rendered engine JSON fixtures in `/public/demo/` if backend or internet connectivity fails. |
+| **Multi-Format Log Ingestion** | Supports `.csv`, `.json`, `.jsonl`, and `syslog`/`auth.log` formats with automatic layout detection, quote-aware CSV parsing, and error handling. |
+| **Deterministic Rule Detectors** | 6 rule detectors covering SSH Brute Force (`T1110`), Success After Failure (`T1078`), Sudo/Mimikatz PrivEsc (`T1548`), SSH Lateral Pivots (`T1021.004`), Data Staging (`T1074`), and DNS Exfiltration (`T1071.004`). |
+| **Event Noise Reduction Funnel** | Visually compresses 52,149 raw log events down to 1 primary correlated attack incident story. |
+| **Interactive Attack Replay** | Step-by-step playback with Play/Pause/Previous/Next controls, updating entity transition nodes and displaying supporting evidence IDs. |
+| **Cleared Decoys Panel** | Displays sample background events not matched by detection rules alongside evaluation-harness decoy clearance metrics. |
+| **Offline Demo Mode** | Automatic fallback to static JSON fixtures in `/public/demo/` (`incident.json`, `logs.json`, `engine_response.json`) if backend connectivity fails. |
 
 ---
 
@@ -103,8 +103,8 @@ flowchart TD
 ### Layer Descriptions:
 1. **Frontend (Next.js 15 / React 19)**: Delivers a responsive dark cybersecurity dashboard with Framer Motion animations, interactive graphs, and claim-to-log highlighting.
 2. **Backend Engine (FastAPI / Python 3.14)**: Houses the log normalizer, baseline calculator, rule detectors, kill-chain correlator, and citation validator.
-3. **AI Narrative Layer**: Consumes **only structured finding metadata** (rule IDs, timestamps, counts, sanitized entity strings). Raw log lines are never transmitted to the LLM.
-4. **Citation Validator**: Cross-checks generated claim evidence IDs against input raw log IDs to ensure 100% citation accuracy.
+3. **AI Narrative Layer**: Supports OpenRouter (optional), Google Gemini (optional), and deterministic Python template fallback. Consumes structured finding metadata (`finding_id`, `rule_name`, `mitre_technique`, `severity`, `timestamp`, `entities`, `event_count`, `evidence_ids`, `description`); raw `raw_text` log lines are excluded.
+4. **Citation Validator**: Cross-checks generated claim evidence IDs against analyzed input event IDs and rejects empty or fabricated citations.
 
 ---
 
@@ -117,8 +117,8 @@ flowchart TD
 | **Animations** | Framer Motion | Smooth funnel visualizer, step transitions, replay progress |
 | **Backend Engine** | Python 3.14, FastAPI, Pydantic v2 | High-performance REST endpoints, schema validation |
 | **Data Processing** | Python Standard Library & Dataclasses | Fast log normalization, baseline calculation, regex extraction |
-| **Testing** | Pytest (9.1.1), TestClient | 21 passing automated unit & integration tests |
-| **Deployment** | Vercel (Frontend), Render (Engine) | Containerized cloud deployment via `vercel.json` and `render.yaml` |
+| **Testing** | Pytest (9.1.1), TestClient | 24 passing automated unit & integration tests |
+| **Deployment** | Vercel (Frontend), Render (Engine) | Cloud deployment via `vercel.json` and `render.yaml` |
 
 ---
 
@@ -126,12 +126,14 @@ flowchart TD
 
 | Detector Rule | MITRE Technique | Input Event Type | Detection Logic | Output Alert |
 |---|---|---|---|---|
-| **SSH Brute Force** | `T1110` | `ssh_authentication_failure` | $>10$ failed password attempts from single source IP across accounts within short window. | `ALT-BRUTE-{IP}` |
-| **Success After Failure** | `T1078` | `ssh_authentication_success` | Successful login from IP with active brute-force failure tracking. | `ALT-AUTH-SUCCESS` |
-| **Privilege Escalation** | `T1078` | `privilege_escalation` / `edr` | Execution of `sudo elevation` or `mimikatz` credential harvesting commands. | `ALT-PRIV-ESC-{EVT}` |
-| **SSH Lateral Pivot** | `T1021.004` | `ssh_authentication_success` | SSH public key pass-through from bastion host to internal DB node (`prod-db-01`). | `ALT-LAT-MOVE-{EVT}` |
-| **Data Staging** | `T1074` | `file_creation` / `edr` | Staging large mysqldump archive (`customer_vault.dump`) in `/tmp`. | `ALT-STAGING-{EVT}` |
-| **DNS Exfiltration** | `T1071.004` | `dns_tunneling_exfiltration` | Encrypted TXT query tunneling toward C2 domain (`c2-exfil-node.attacker.com`). | `ALT-EXFIL-{EVT}` |
+| **SSH Brute Force** | `T1110` | `ssh_authentication_failure` | $\ge 10$ failed password attempts from single source IP. | `ALT-BRUTE-{IP}` |
+| **Success After Failure** | `T1078` | `ssh_authentication_success` | Successful login from IP with $\ge 3$ prior failures. | `ALT-AUTH-SUCCESS-{EVT}` |
+| **Privilege Escalation** | `T1548` | `privilege_escalation` | Execution of `sudo:` elevation or `mimikatz` commands. | `ALT-PRIV-ESC-{EVT}` |
+| **SSH Lateral Pivot** | `T1021.004` | `ssh_authentication_success` | SSH `publickey` login or access targeting internal `db` host. | `ALT-LAT-MOVE-{EVT}` |
+| **Data Staging** | `T1074` | `data_staging` | `mysqldump` execution or archive creation in `/tmp/`. | `ALT-STAGING-{EVT}` |
+| **DNS Exfiltration** | `T1071.004` | `dns_tunneling_exfiltration` | DNS `TXT` queries matching suspicious/long exfiltration subdomains. | `ALT-EXFIL-{EVT}` |
+
+*Note: The repo also includes an evaluation-harness detector suite (`engine/detectors/rule_detectors.py`) exposed via `POST /api/engine/detect-and-correlate` for ground-truth Precision/Recall/F1/Decoy Clearance benchmarking.*
 
 ---
 
@@ -145,18 +147,16 @@ graph LR
     H2 <--> C2[Domain: c2-exfil-node.attacker.com]
 ```
 
-The Correlation Engine matches findings sharing:
-1. **Common Entities**: Overlapping IP addresses, hostnames, or user accounts.
-2. **Temporal Proximity**: Events occurring within sequential attack time windows.
-3. **MITRE Progression**: Verification that stages follow logical kill-chain ordering (Initial Access → Execution → PrivEsc → Lateral Movement → Exfiltration).
+The Evaluation Harness Entity Graph Correlator (`engine/correlation/entity_graph.py`) merges findings strictly when they share concrete entities (IP addresses, hostnames, or user accounts), keeping unrelated decoy activity in separate clusters.
 
 ---
 
 ## 🔒 Security & Privacy
 
-- **Zero Raw Log LLM Exposure**: The AI layer receives structured finding summaries only (`rule_id`, `mitre_technique`, `counts`, `timestamps`). Attacker-controlled raw log strings are sanitized.
-- **Prompt Injection Defense**: By stripping raw text before LLM invocation, malicious log payloads designed to hijack LLM behavior are rendered harmless.
-- **Secret Isolation**: All credentials, keys, and API tokens are managed via environment variables (`.env.example`) and ignored via `.gitignore`.
+- **No Raw Log Lines Sent to LLM**: `GeminiNarrativeService._format_findings_payload` sends structured finding metadata only (`finding_id`, `rule_name`, `mitre_technique`, `severity`, `timestamp`, `entities`, `event_count`, `evidence_ids`, `description`). Raw `raw_text` fields are excluded, though extracted entity tokens originate from parsed logs.
+- **Reduced Prompt Injection Surface**: Stripping raw log lines reduces exposure to raw-log prompt injection payloads.
+- **Secret Isolation**: API keys are backend-only environment variables (`.env.example`), excluded via `.gitignore`.
+- **Note on Evaluation Scope**: Citation accuracy of `100.0%` reflects deterministic verification that cited IDs exist in the analyzed input on tested benchmarks and does not constitute a universal guarantee across arbitrary LLM outputs.
 
 ---
 
@@ -171,11 +171,11 @@ python -m pytest
 
 Output:
 ```text
-======================== 21 passed, 1 warning in 5.73s ========================
+======================= 24 passed, 1 warning in 18.19s ========================
 ```
 
 ### Held-Out Dataset Evaluation (Variant 2)
-To prove TRACEBACK does not rely on hardcoded attack IDs, run the held-out evaluation test:
+To verify the live API pipeline on the held-out dataset:
 
 ```bash
 cd engine
@@ -252,10 +252,12 @@ Copy `.env.example` to create your local `.env` files:
 | Variable | Required | Purpose | Default |
 |---|---|---|---|
 | `NEXT_PUBLIC_ENGINE_URL` | Yes | API base URL for FastAPI engine | `http://localhost:8000` |
-| `GEMINI_API_KEY` | Optional | Google AI Studio Gemini API Free Tier Key | `""` (Falls back to deterministic narrative) |
+| `OPENROUTER_API_KEY` | Optional | OpenRouter API key (backend-only, priority 1) | `""` |
+| `OPENROUTER_MODEL` | Optional | OpenRouter model identifier | `google/gemini-2.0-flash-001` |
+| `GEMINI_API_KEY` | Optional | Google AI Studio Gemini API Key (backend-only, priority 2) | `""` (Falls back to deterministic narrative) |
 | `PORT` | No | Port for FastAPI backend service | `8000` |
 | `ENVIRONMENT` | No | Deployment environment (`development` / `production`) | `development` |
-| `CORS_ORIGINS` | No | Allowed CORS origin URLs | `http://localhost:3000` |
+| `CORS_ORIGINS` | No | Allowed CORS origins (comma-separated, `*`, or JSON array) | `http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001` |
 
 
 ---
@@ -268,7 +270,7 @@ Copy `.env.example` to create your local `.env` files:
 
 ### Run Analysis Pipeline
 - **POST** `/api/analyze`
-- **Request Body**: `{"raw_logs": [...]}` (Optional; defaults to 52k benchmark dataset)
+- **Request Body**: `{"dataset_name": "benchmark_52k" | "benchmark_heldout"}` or `{"raw_logs": [...]}` (empty `raw_logs: []` returns HTTP 400).
 - **Response**: `CorrelatedIncident` JSON schema.
 
 ### Query Raw Logs
@@ -279,6 +281,11 @@ Copy `.env.example` to create your local `.env` files:
 - **GET** `/api/scorecard`
 - **Response**: `Scorecard` JSON metrics.
 
+### Evaluation Harness Detection & Correlation
+- **POST** `/api/engine/detect-and-correlate`
+- **Request Body**: `{"dataset_type": "main" | "heldout"}` (or custom `events`).
+- **Response**: `DetectionResponse` JSON with findings, incidents, cleared activities, and ground-truth `evaluation_metrics`.
+
 ---
 
 ## 📁 Repository Structure
@@ -287,7 +294,7 @@ Copy `.env.example` to create your local `.env` files:
 traceback-security/
 ├── frontend/                     # Next.js 15 React Web Application
 │   ├── src/
-│   │   ├── app/                  # Next.js App Router (/, /analysis, /incidents, /replay)
+│   │   ├── app/                  # App Router (/, /analysis, /overview, /incidents, /incidents/[id], /replay, /scorecard)
 │   │   ├── components/           # UI components (funnel, narrative, replay graph, scorecard)
 │   │   └── lib/                  # API client with automatic offline demo fallback
 │   ├── public/demo/              # Cached static JSON fixtures for offline demo mode
@@ -296,16 +303,20 @@ traceback-security/
 │   └── vercel.json               # Vercel deployment spec
 ├── engine/                       # FastAPI Python Security Investigation Engine
 │   ├── app/
-│   │   ├── api/                  # REST API Endpoints
+│   │   ├── api/                  # REST API Endpoints (/health, /api/analyze, /api/incidents, /api/logs/raw, /api/scorecard)
 │   │   ├── core/                 # Config & settings
 │   │   ├── models/               # Pydantic schemas (event, alert, incident, scorecard)
-│   │   ├── services/             # Normalizer, Baseline, Detectors, Correlator, Citation Validator
+│   │   ├── services/             # Normalizer, Baseline, Detectors, Correlator, Citation Validator, Narrative
 │   │   └── main.py               # FastAPI application entrypoint
-│   ├── tests/                    # 21/21 passing Pytest unit test suite
+│   ├── api/                      # Evaluation harness router (/api/engine/detect-and-correlate)
+│   ├── detectors/                # Evaluation harness 6-detector suite
+│   ├── correlation/              # Entity graph correlator, scorer, cleared activity handler
+│   ├── evaluation/               # Ground-truth evaluation harness
+│   ├── tests/                    # 24/24 passing Pytest unit & integration test suite
 │   ├── Procfile                  # Render start command
 │   ├── render.yaml               # Render cloud deployment spec
 │   └── requirements.txt
-├── docs/                         # Architecture & Demo Guides
+├── docs/                         # Architecture, Demo Guides & Screenshots
 │   ├── architecture.md
 │   └── demo.md
 ├── .env.example                  # Environment variable reference template
@@ -317,12 +328,15 @@ traceback-security/
 
 ## 📸 Screenshots
 
-*(Place screenshots in `/docs/screenshots/`)*
-- `docs/screenshots/landing.png` — Landing Page & Log Dropzone
-- `docs/screenshots/funnel.png` — 52k→1 Noise Reduction Funnel
-- `docs/screenshots/narrative.png` — Evidence-Locked Narrative Panel
-- `docs/screenshots/replay.png` — Attack Replay & Node Graph
-- `docs/screenshots/scorecard.png` — Verification Audit Scorecard Modal
+Real screenshots captured from the running Next.js production build connected to the live FastAPI engine:
+
+- [Landing Page (`docs/screenshots/landing.png`)](docs/screenshots/landing.png)
+- [Log Ingestion & Pipeline (`docs/screenshots/analysis.png`)](docs/screenshots/analysis.png)
+- [SOC Overview (`docs/screenshots/overview.png`)](docs/screenshots/overview.png)
+- [Correlated Incidents & Funnel (`docs/screenshots/incidents.png`)](docs/screenshots/incidents.png)
+- [Evidence-Locked Narrative & Raw Receipts (`docs/screenshots/narrative.png`)](docs/screenshots/narrative.png)
+- [Attack Replay Visualizer (`docs/screenshots/replay.png`)](docs/screenshots/replay.png)
+- [Ground-Truth Evaluation Scorecard (`docs/screenshots/scorecard.png`)](docs/screenshots/scorecard.png)
 
 ---
 

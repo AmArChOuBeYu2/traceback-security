@@ -56,8 +56,8 @@ class EntityGraphCorrelator:
                 for f2 in findings:
                     if f2.id not in visited:
                         other_ents = finding_entities[f2.id]
-                        # Share entity OR both belong to attack stages
-                        if curr_ents.intersection(other_ents) or (f1.stage and f2.stage and "password" in f1.stage or "privilege" in f1.stage or "exfiltration" in f1.stage or "auth" in f1.stage or "travel" in f1.stage):
+                        # Correlate only when findings share at least one concrete entity (user, IP, or host)
+                        if curr_ents.intersection(other_ents):
                             visited.add(f2.id)
                             cluster.append(f2)
                             queue.append(f2)

@@ -1,9 +1,9 @@
 "use client";
 
 import React from "react";
-import { motion } from "framer-motion";
-import { Layers, ShieldCheck, Zap, AlertTriangle, CheckCircle } from "lucide-react";
+import { Filter } from "lucide-react";
 import type { Scorecard } from "@/lib/types";
+import { Skeleton } from "@/components/ui/skeleton";
 
 interface FunnelProps {
   rawCount?: number;
@@ -24,66 +24,119 @@ export function FunnelVisualizer({
   scorecard,
   loading = false,
 }: FunnelProps) {
-  // Derive values from scorecard if provided, fall back to individual props or defaults
-  const _rawCount = scorecard?.total_raw_events ?? rawCount ?? 52149;
-  const _normalizedCount = scorecard?.normalized_events ?? normalizedCount ?? 52149;
-  const _alertsCount = scorecard?.alerts_detected ?? alertsCount ?? 4;
-  const _incidentsCount = scorecard?.incidents_correlated ?? incidentsCount ?? 1;
-  const _noiseReductionPct = scorecard?.noise_reduction_percentage ?? noiseReductionPct ?? 99.99;
-
   if (loading) {
     return (
-      <div className="space-y-4 p-6 rounded-xl border border-slate-800 bg-surface/80 backdrop-blur-md animate-pulse">
-        <div className="h-6 w-64 bg-slate-800 rounded" />
-        <div className="space-y-3 py-4">
-          {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-12 bg-slate-800/60 rounded-lg" style={{ width: `${100 - i * 12}%`, margin: '0 auto' }} />
-          ))}
+      <div className="rounded-lg border border-line bg-surface p-5 space-y-4">
+        <Skeleton className="h-4 w-48" />
+        <div className="space-y-3">
+          <Skeleton className="h-11 w-full" />
+          <Skeleton className="h-11 w-10/12" />
+          <Skeleton className="h-11 w-8/12" />
         </div>
       </div>
     );
   }
-  const steps = [
-    { name: "Raw Security Logs", count: _rawCount, color: "border-slate-700 bg-slate-900/60 text-slate-300", width: "w-full" },
-    { name: "Schema Normalization & Baseline", count: _normalizedCount, color: "border-cyber-cyan/40 bg-cyber-cyan/10 text-cyber-cyan", width: "w-5/6" },
-    { name: "Rule Detectors & Anomaly Engine", count: `${_alertsCount} Alerts`, color: "border-cyber-amber/40 bg-cyber-amber/10 text-cyber-amber", width: "w-4/6" },
-    { name: "Entity Graph Correlation", count: `${_incidentsCount} Incident Story`, color: "border-cyber-red/50 bg-cyber-red/20 text-cyber-red font-bold shadow-red-glow", width: "w-3/6" },
+
+  const totalRaw = scorecard?.total_raw_events ?? rawCount ?? 0;
+  const totalNorm = scorecard?.normalized_events ?? normalizedCount ?? totalRaw;
+  const totalAlerts = scorecard?.alerts_detected ?? alertsCount ?? 0;
+  const totalIncidents = scorecard?.incidents_correlated ?? incidentsCount ?? 0;
+  const reductionPct =
+    scorecard?.noise_reduction_percentage ??
+    scorecard?.event_reduction_percentage ??
+    noiseReductionPct ??
+    0;
+  const rawFiltered =
+    scorecard?.raw_events_reduced ?? Math.max(0, totalRaw - totalAlerts);
+
+  const stages = [
+    {
+      step: "01",
+      label: "Raw log events ingested",
+      sub: "Source stream before parsing",
+      value: totalRaw.toLocaleString(),
+      barPct: totalRaw > 0 ? 100 : 0,
+      barClass: "bg-slate-500/70",
+      valueClass: "text-slate-100",
+    },
+    {
+      step: "02",
+      label: "Normalized & baselined",
+      sub: "Mapped to unified event schema",
+      value: totalNorm.toLocaleString(),
+      barPct: totalRaw > 0 ? Math.max(2, (totalNorm / totalRaw) * 100) : 0,
+      barClass: "bg-sky-400/70",
+      valueClass: "text-slate-100",
+    },
+    {
+      step: "03",
+      label: "Deterministic rule alerts",
+      sub: "Matched MITRE-aligned rules",
+      value: `${totalAlerts.toLocaleString()} alert${totalAlerts === 1 ? "" : "s"}`,
+      barPct: totalAlerts > 0 ? Math.max(6, Math.min(48, (totalAlerts / Math.max(1, totalRaw)) * 1000)) : 0,
+      barClass: "bg-amber-400/80",
+      valueClass: "text-amber-300",
+    },
+    {
+      step: "04",
+      label: "Correlated incident",
+      sub: totalIncidents > 0 ? `${rawFiltered.toLocaleString()} non-evidence events filtered` : "No attack chain correlated",
+      value: `${totalIncidents} incident${totalIncidents === 1 ? "" : "s"}`,
+      barPct: totalIncidents > 0 ? 4 : 0,
+      barClass: totalIncidents > 0 ? "bg-rose-500" : "bg-slate-700",
+      valueClass: totalIncidents > 0 ? "text-rose-300" : "text-slate-400",
+    },
   ];
 
   return (
-    <div className="space-y-4 p-6 rounded-xl border border-slate-800 bg-surface/80 backdrop-blur-md">
-      <div className="flex items-center justify-between">
+    <div className="rounded-lg border border-line bg-surface p-5">
+      <div className="flex flex-col gap-2 border-b border-line-subtle pb-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-2">
-          <Layers className="w-5 h-5 text-cyber-cyan" />
-          <h3 className="text-base font-mono font-bold text-slate-100 uppercase tracking-wider">
-            52,000 → 1 Noise Reduction Funnel
-          </h3>
+          <Filter className="h-4 w-4 text-sky-400" />
+          <div>
+            <h3 className="text-sm font-semibold text-slate-100">
+              Event-to-Incident Reduction Funnel
+            </h3>
+            <p className="text-xs text-slate-400">
+              Compression from raw log volume to evidence-backed findings
+            </p>
+          </div>
         </div>
-        <div className="flex items-center gap-2 px-3 py-1 rounded bg-cyber-emerald/10 border border-cyber-emerald/30 text-cyber-emerald text-xs font-mono">
-          <ShieldCheck className="w-4 h-4" />
-          <span>{_noiseReductionPct}% Noise Filtered</span>
+        <div className="inline-flex items-center gap-1.5 self-start rounded border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-300 tabular-nums sm:self-auto">
+          {reductionPct}% raw event reduction
         </div>
       </div>
 
-      <div className="flex flex-col items-center space-y-2 py-4">
-        {steps.map((step, index) => (
-          <motion.div
-            key={step.name}
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.4, delay: index * 0.1 }}
-            className={`${step.width} p-3.5 rounded-lg border ${step.color} flex items-center justify-between text-xs font-mono shadow-md transition-all hover:scale-[1.01]`}
-          >
-            <div className="flex items-center gap-2">
-              <span className="w-5 h-5 rounded-full bg-slate-950 flex items-center justify-center font-bold text-[10px]">
-                {index + 1}
-              </span>
-              <span>{step.name}</span>
+      <div className="mt-4 divide-y divide-line-subtle">
+        {stages.map((stage) => (
+          <div key={stage.step} className="py-3 first:pt-1 last:pb-1">
+            <div className="flex items-center justify-between gap-4">
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="font-mono text-[11px] text-slate-500 tabular-nums">
+                  {stage.step}
+                </span>
+                <div className="min-w-0">
+                  <div className="truncate text-[13px] font-medium text-slate-200">
+                    {stage.label}
+                  </div>
+                  <div className="truncate text-[11px] text-slate-500">
+                    {stage.sub}
+                  </div>
+                </div>
+              </div>
+              <div
+                className={`shrink-0 font-mono text-sm font-semibold tabular-nums ${stage.valueClass}`}
+              >
+                {stage.value}
+              </div>
             </div>
-            <span className="font-bold tracking-widest text-sm">
-              {typeof step.count === "number" ? step.count.toLocaleString() : step.count}
-            </span>
-          </motion.div>
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-canvas">
+              <div
+                className={`h-full rounded-full transition-all duration-500 ${stage.barClass}`}
+                style={{ width: `${stage.barPct}%` }}
+              />
+            </div>
+          </div>
         ))}
       </div>
     </div>

@@ -267,19 +267,25 @@ class GeminiNarrativeService:
         Requires >= 50% of steps to have valid evidence IDs.
         """
         steps = result_json.get("steps", [])
-        if not steps:
+        if not isinstance(steps, list) or not steps:
             return [], False
 
         validated_claims: List[NarrativeClaim] = []
         valid_claims_count = 0
 
         for idx, step in enumerate(steps, 1):
-            claim_text = step.get("claim", "")
+            if not isinstance(step, dict):
+                continue
+            claim_text = str(step.get("claim", "")).strip()
             raw_evidence_ids = step.get("evidence_ids", [])
-            stage = step.get("stage", "Execution")
+            stage = str(step.get("stage", "Execution") or "Execution")
+
+            if not claim_text or not isinstance(raw_evidence_ids, list):
+                continue
 
             filtered_ids = [
-                ev_id for ev_id in raw_evidence_ids if ev_id in valid_event_ids
+                ev_id for ev_id in raw_evidence_ids
+                if isinstance(ev_id, str) and ev_id in valid_event_ids
             ]
             is_verified = (
                 len(filtered_ids) == len(raw_evidence_ids) and len(filtered_ids) > 0

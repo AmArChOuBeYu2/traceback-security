@@ -1,19 +1,28 @@
 import React from "react";
-import { ShieldAlert } from "lucide-react";
+import { Shield } from "lucide-react";
+import { cn } from "@/lib/utils";
 
-export function Logo({ className = "" }: { className?: string }) {
+export function Logo({
+  className = "",
+  compact = false,
+}: {
+  className?: string;
+  compact?: boolean;
+}) {
   return (
-    <div className={`flex items-center gap-2.5 font-bold tracking-wider ${className}`}>
-      <div className="relative flex items-center justify-center p-2 rounded-lg bg-cyber-cyan/10 border border-cyber-cyan/30 text-cyber-cyan shadow-cyan-glow">
-        <ShieldAlert className="w-5 h-5 text-cyber-cyan animate-pulse-slow" />
+    <div className={cn("flex items-center gap-2.5 select-none", className)}>
+      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-sky-500/30 bg-sky-500/10 text-sky-400">
+        <Shield className="h-3.5 w-3.5 stroke-[2.2]" />
       </div>
-      <div className="flex flex-col">
-        <span className="text-lg font-black tracking-widest text-slate-100 uppercase font-mono">
-          TRACE<span className="text-cyber-cyan">BACK</span>
+      <div className="flex flex-col leading-none">
+        <span className="text-[13px] font-semibold tracking-[0.14em] text-slate-100">
+          TRACE<span className="text-sky-400">BACK</span>
         </span>
-        <span className="text-[9px] text-slate-400 font-mono tracking-widest uppercase">
-          Evidence Engine
-        </span>
+        {!compact && (
+          <span className="mt-1 text-[10px] font-medium tracking-wider text-slate-500 uppercase">
+            Evidence Platform
+          </span>
+        )}
       </div>
     </div>
   );

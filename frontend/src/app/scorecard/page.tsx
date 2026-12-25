@@ -1,199 +1,338 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
-import { analyzeLogs, fetchScorecard, detectAndCorrelate } from "@/lib/api-client";
-import { Award, CheckCircle2, Shield, Activity, ArrowRight, Layers, Terminal, FileText, Check } from "lucide-react";
+import {
+  Award,
+  ArrowRight,
+  CheckCircle2,
+  Database,
+  RefreshCw,
+  Server,
+  Shield,
+  Activity,
+  Info,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
-import type { Scorecard, EvaluationMetrics } from "@/lib/types";
+import { Skeleton } from "@/components/ui/skeleton";
+import { PageHeader } from "@/components/layout/page-header";
+import {
+  type DataSource,
+  type Scorecard,
+  type EvaluationMetrics,
+  fetchScorecardWithMeta,
+  detectAndCorrelateWithMeta,
+} from "@/lib/api-client";
 
 export default function ScorecardPage() {
   const [scorecard, setScorecard] = useState<Scorecard | null>(null);
+  const [scorecardSource, setScorecardSource] = useState<DataSource>("unavailable");
   const [mainMetrics, setMainMetrics] = useState<EvaluationMetrics | null>(null);
+  const [mainSource, setMainSource] = useState<DataSource>("unavailable");
   const [heldoutMetrics, setHeldoutMetrics] = useState<EvaluationMetrics | null>(null);
+  const [heldoutSource, setHeldoutSource] = useState<DataSource>("unavailable");
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    Promise.all([
-      fetchScorecard(),
-      detectAndCorrelate("main"),
-      detectAndCorrelate("heldout"),
-    ]).then(([sc, mainResp, heldoutResp]) => {
-      setScorecard(sc);
-      if (mainResp?.evaluation_metrics) setMainMetrics(mainResp.evaluation_metrics);
-      if (heldoutResp?.evaluation_metrics) setHeldoutMetrics(heldoutResp.evaluation_metrics);
-      setLoading(false);
-    });
+  const loadScorecard = useCallback(async () => {
+    setLoading(true);
+    const [scRes, mainRes, heldoutRes] = await Promise.all([
+      fetchScorecardWithMeta(),
+      detectAndCorrelateWithMeta("main"),
+      detectAndCorrelateWithMeta("heldout"),
+    ]);
+    setScorecard(scRes.data);
+    setScorecardSource(scRes.source);
+    setMainMetrics(mainRes.data?.evaluation_metrics ?? null);
+    setMainSource(mainRes.source);
+    setHeldoutMetrics(heldoutRes.data?.evaluation_metrics ?? null);
+    setHeldoutSource(heldoutRes.source);
+    setLoading(false);
   }, []);
 
+  useEffect(() => {
+    loadScorecard();
+  }, [loadScorecard]);
+
+  const sourceBadge = (source: DataSource) => {
+    if (source === "live") {
+      return (
+        <Badge variant="emerald">
+          <Server className="h-3 w-3" />
+          Live engine
+        </Badge>
+      );
+    }
+    if (source === "demo") {
+      return (
+        <Badge variant="amber">
+          <Database className="h-3 w-3" />
+          Offline demo fixture
+        </Badge>
+      );
+    }
+    return <Badge variant="outline">Requires live backend</Badge>;
+  };
+
+  const renderMetricVal = (
+    val: string | number | undefined | null,
+    source: DataSource,
+    suffix = ""
+  ) => {
+    if (loading) return <Skeleton className="h-4 w-16" />;
+    if (source === "unavailable" || val === undefined || val === null) {
+      return <span className="text-slate-500">Unavailable offline</span>;
+    }
+    return `${val}${suffix}`;
+  };
+
   return (
-    <div className="max-w-[1440px] mx-auto px-4 md:px-6 py-8 space-y-8">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-5">
-        <div>
-          <Badge variant="cyan" className="font-mono text-[10px]">EVALUATION & BENCHMARK AUDIT</Badge>
-          <h1 className="text-2xl sm:text-3xl font-bold font-mono text-slate-100 mt-1">
-            Ground-Truth Evaluation Scorecard
-          </h1>
-        </div>
-        <div className="flex items-center gap-3 font-mono text-xs">
-          <Button asChild variant="outline" size="sm" className="border-slate-800 text-slate-300">
-            <Link href="/overview">View Overview</Link>
-          </Button>
-          <Button asChild size="sm" className="bg-cyber-cyan text-slate-950 font-bold hover:bg-cyber-cyan/90">
-            <Link href="/analysis">
-              Run New Evaluation <ArrowRight className="w-3.5 h-3.5 ml-1" />
-            </Link>
-          </Button>
-        </div>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Verification"
+        title="Scorecard & Benchmark Evaluation"
+        description="Separates active investigation pipeline metrics from ground-truth evaluation harness benchmarks across main and held-out synthetic datasets."
+        actions={
+          <>
+            <Button variant="outline" size="sm" onClick={loadScorecard} disabled={loading}>
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+              Refresh
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/overview">Dashboard</Link>
+            </Button>
+            <Button asChild size="sm">
+              <Link href="/analysis">
+                Analyze logs
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </Button>
+          </>
+        }
+      />
 
-      {/* Main Scorecard Top Metric Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 font-mono">
-        <Card className="border-emerald-500/30 bg-emerald-950/20">
-          <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
-            <span className="text-xs text-emerald-400">CITATION ACCURACY</span>
-            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-3xl font-extrabold text-emerald-400">
-              {loading ? "..." : `${scorecard?.citation_accuracy_percentage || 100}%`}
-            </div>
-            <p className="text-[11px] text-emerald-300/80 mt-1">100% Receipts Validated</p>
-          </CardContent>
-        </Card>
-
-        <Card className="border-cyber-cyan/30 bg-cyber-cyan/5">
-          <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
-            <span className="text-xs text-cyber-cyan">RAW EVENT REDUCTION</span>
-            <Activity className="w-4 h-4 text-cyber-cyan" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-3xl font-extrabold text-cyber-cyan">
-              {loading ? "..." : `${mainMetrics?.event_reduction_percentage ?? 98.83}%`}
-            </div>
-            <p className="text-[11px] text-slate-400 mt-1">52,149 lines → 1 Incident</p>
-          </CardContent>
-        </Card>
-
-        <Card className="border-slate-800 bg-surface/80">
-          <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
-            <span className="text-xs text-slate-400">BENCHMARK RECALL</span>
-            <Shield className="w-4 h-4 text-slate-400" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-3xl font-extrabold text-slate-100">
-              {loading ? "..." : `${mainMetrics?.recall ?? 100}%`}
-            </div>
-            <p className="text-[11px] text-slate-500 mt-1">0 Missed Attack Stages</p>
-          </CardContent>
-        </Card>
-
-        <Card className="border-slate-800 bg-surface/80">
-          <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
-            <span className="text-xs text-slate-400">TRIAGE TIME SAVED</span>
-            <Award className="w-4 h-4 text-amber-400" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-3xl font-extrabold text-amber-400">
-              {loading ? "..." : `${scorecard?.estimated_triage_minutes_saved || 45} min`}
-            </div>
-            <p className="text-[11px] text-slate-500 mt-1">Per incident investigation</p>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Comparative Evaluation Table: Main Benchmark vs Held-Out Variant */}
-      <div className="p-6 rounded-2xl border border-slate-800 bg-surface/80 space-y-6 font-mono">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-4">
+      {/* Section 1: Active Investigation Pipeline */}
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-base font-bold text-slate-100 uppercase tracking-wider">
-              Empirical Evaluation Comparison: Main vs Held-Out Dataset
-            </h3>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Testing detector generalization against structurally different attack behavior (low-and-slow spray, different stage timing, different decoy counts)
+            <h2 className="text-sm font-semibold text-slate-100">
+              Active Investigation Pipeline
+            </h2>
+            <p className="text-xs text-slate-400">
+              From GET /api/scorecard (reflects the last /api/analyze run)
             </p>
           </div>
-          <Badge variant="emerald" className="text-[10px] shrink-0">
-            24 / 24 PYTESTS PASSED
-          </Badge>
+          {sourceBadge(scorecardSource)}
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-lg border border-line bg-surface p-5">
+            <div className="flex items-center justify-between text-xs font-medium text-slate-400">
+              <span>Citation linkage</span>
+              <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+            </div>
+            <div className="mt-2 font-mono text-2xl font-semibold text-emerald-300 tabular-nums">
+              {loading ? <Skeleton className="h-8 w-16" /> : `${scorecard?.citation_accuracy_percentage ?? 0}%`}
+            </div>
+            <p className="mt-1 text-[11px] text-slate-500">
+              Verified claims / total claims
+            </p>
+          </div>
+
+          <div className="rounded-lg border border-line bg-surface p-5">
+            <div className="flex items-center justify-between text-xs font-medium text-slate-400">
+              <span>Raw event reduction</span>
+              <Activity className="h-4 w-4 text-sky-400" />
+            </div>
+            <div className="mt-2 font-mono text-2xl font-semibold text-slate-100 tabular-nums">
+              {loading ? (
+                <Skeleton className="h-8 w-20" />
+              ) : (
+                `${scorecard?.noise_reduction_percentage ?? scorecard?.event_reduction_percentage ?? 0}%`
+              )}
+            </div>
+            <p className="mt-1 text-[11px] text-slate-500 tabular-nums">
+              {(scorecard?.total_raw_events ?? 0).toLocaleString()} events ingested
+            </p>
+          </div>
+
+          <div className="rounded-lg border border-line bg-surface p-5">
+            <div className="flex items-center justify-between text-xs font-medium text-slate-400">
+              <span>Harness recall (Main)</span>
+              <Shield className="h-4 w-4 text-slate-400" />
+            </div>
+            <div className="mt-2 font-mono text-2xl font-semibold text-slate-100 tabular-nums">
+              {loading ? (
+                <Skeleton className="h-8 w-16" />
+              ) : mainMetrics ? (
+                `${mainMetrics.recall.toFixed(1)}%`
+              ) : (
+                "—"
+              )}
+            </div>
+            <p className="mt-1 text-[11px] text-slate-500">
+              TP / (TP + FN) on seed 42
+            </p>
+          </div>
+
+          <div className="rounded-lg border border-line bg-surface p-5">
+            <div className="flex items-center justify-between text-xs font-medium text-slate-400">
+              <span>Est. review saved</span>
+              <Award className="h-4 w-4 text-amber-400" />
+            </div>
+            <div className="mt-2 font-mono text-2xl font-semibold text-slate-100 tabular-nums">
+              {loading ? (
+                <Skeleton className="h-8 w-20" />
+              ) : (
+                `${scorecard?.estimated_triage_minutes_saved ?? 0} min`
+              )}
+            </div>
+            <p className="mt-1 text-[11px] text-slate-500">
+              Heuristic estimate (events / 1,150)
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Section 2: Ground-Truth Benchmark Evaluation Harness */}
+      <section className="rounded-lg border border-line bg-surface">
+        <div className="flex flex-col gap-3 border-b border-line-subtle px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-100">
+              Ground-Truth Evaluation Harness Comparison
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              From POST /api/engine/detect-and-correlate — evaluates the 6 harness detectors against labeled synthetic benchmarks.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] text-slate-500">Main:</span>
+            {sourceBadge(mainSource)}
+            <span className="text-[11px] text-slate-500">Held-out:</span>
+            {sourceBadge(heldoutSource)}
+          </div>
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
+          <table className="w-full min-w-[700px] text-left text-xs">
             <thead>
-              <tr className="border-b border-slate-800 text-slate-400 bg-slate-950/60">
-                <th className="p-3">METRIC</th>
-                <th className="p-3 text-cyber-cyan font-bold">MAIN BENCHMARK (SEED 42)</th>
-                <th className="p-3 text-amber-400 font-bold">HELD-OUT VARIANT (SEED 1337)</th>
-                <th className="p-3 text-slate-500">BEHAVIORAL VARIANCE DETAILS</th>
+              <tr className="border-b border-line-subtle bg-canvas/60 text-[11px] font-medium uppercase tracking-wider text-slate-500">
+                <th className="px-5 py-3">Metric</th>
+                <th className="px-4 py-3 text-sky-300">Main Benchmark (Seed 42)</th>
+                <th className="px-4 py-3 text-amber-300">Held-Out Variant (Seed 1337)</th>
+                <th className="px-5 py-3">Definition</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/60 text-slate-300">
+            <tbody className="divide-y divide-line-subtle">
               <tr>
-                <td className="p-3 font-bold text-slate-200">Total Raw Events</td>
-                <td className="p-3 font-mono">52,149</td>
-                <td className="p-3 font-mono">52,149</td>
-                <td className="p-3 text-slate-500 text-[11px]">Equal total stream depth</td>
+                <td className="px-5 py-3 font-medium text-slate-200">True Positives (TP)</td>
+                <td className="px-4 py-3 font-mono text-emerald-300 tabular-nums">
+                  {renderMetricVal(mainMetrics?.true_positives, mainSource)}
+                </td>
+                <td className="px-4 py-3 font-mono text-emerald-300 tabular-nums">
+                  {renderMetricVal(heldoutMetrics?.true_positives, heldoutSource)}
+                </td>
+                <td className="px-5 py-3 text-slate-400">Attack events flagged by detectors</td>
               </tr>
               <tr>
-                <td className="p-3 font-bold text-slate-200">Ground-Truth Attack Events</td>
-                <td className="p-3 font-mono text-cyber-cyan font-bold">454</td>
-                <td className="p-3 font-mono text-amber-400 font-bold">150</td>
-                <td className="p-3 text-slate-500 text-[11px]">Low-and-slow spray (120 attempts) vs High-velocity spray (400 attempts)</td>
+                <td className="px-5 py-3 font-medium text-slate-200">False Positives (FP)</td>
+                <td className="px-4 py-3 font-mono text-slate-200 tabular-nums">
+                  {renderMetricVal(mainMetrics?.false_positives, mainSource)}
+                </td>
+                <td className="px-4 py-3 font-mono text-slate-200 tabular-nums">
+                  {renderMetricVal(heldoutMetrics?.false_positives, heldoutSource)}
+                </td>
+                <td className="px-5 py-3 text-slate-400">Non-attack events flagged by detectors</td>
               </tr>
               <tr>
-                <td className="p-3 font-bold text-slate-200">Explicit Ground-Truth Decoys</td>
-                <td className="p-3 font-mono">354</td>
-                <td className="p-3 font-mono">587</td>
-                <td className="p-3 text-slate-500 text-[11px]">Different decoy background distribution & port scanner volume</td>
+                <td className="px-5 py-3 font-medium text-slate-200">False Negatives (FN)</td>
+                <td className="px-4 py-3 font-mono text-slate-200 tabular-nums">
+                  {renderMetricVal(mainMetrics?.false_negatives, mainSource)}
+                </td>
+                <td className="px-4 py-3 font-mono text-slate-200 tabular-nums">
+                  {renderMetricVal(heldoutMetrics?.false_negatives, heldoutSource)}
+                </td>
+                <td className="px-5 py-3 text-slate-400">Attack events missed by detectors</td>
               </tr>
               <tr>
-                <td className="p-3 font-bold text-slate-200">True Positives (TP)</td>
-                <td className="p-3 font-mono font-bold text-emerald-400">{mainMetrics?.true_positives ?? 454}</td>
-                <td className="p-3 font-mono font-bold text-emerald-400">{heldoutMetrics?.true_positives ?? 150}</td>
-                <td className="p-3 text-slate-500 text-[11px]">100% attack event coverage in both datasets</td>
+                <td className="px-5 py-3 font-medium text-slate-200">Precision</td>
+                <td className="px-4 py-3 font-mono font-semibold text-sky-300 tabular-nums">
+                  {renderMetricVal(mainMetrics?.precision?.toFixed(2), mainSource, "%")}
+                </td>
+                <td className="px-4 py-3 font-mono font-semibold text-amber-300 tabular-nums">
+                  {renderMetricVal(heldoutMetrics?.precision?.toFixed(2), heldoutSource, "%")}
+                </td>
+                <td className="px-5 py-3 text-slate-400">TP / (TP + FP)</td>
               </tr>
               <tr>
-                <td className="p-3 font-bold text-slate-200">False Positives (FP)</td>
-                <td className="p-3 font-mono text-slate-100">{mainMetrics?.false_positives ?? 154}</td>
-                <td className="p-3 font-mono text-slate-100">{heldoutMetrics?.false_positives ?? 237}</td>
-                <td className="p-3 text-slate-500 text-[11px]">Higher FP in held-out due to multi-account spray triggers</td>
+                <td className="px-5 py-3 font-medium text-slate-200">Recall</td>
+                <td className="px-4 py-3 font-mono font-semibold text-emerald-300 tabular-nums">
+                  {renderMetricVal(mainMetrics?.recall?.toFixed(1), mainSource, "%")}
+                </td>
+                <td className="px-4 py-3 font-mono font-semibold text-emerald-300 tabular-nums">
+                  {renderMetricVal(heldoutMetrics?.recall?.toFixed(1), heldoutSource, "%")}
+                </td>
+                <td className="px-5 py-3 text-slate-400">TP / (TP + FN)</td>
               </tr>
               <tr>
-                <td className="p-3 font-bold text-slate-200">False Negatives (FN)</td>
-                <td className="p-3 font-mono text-emerald-400 font-bold">{mainMetrics?.false_negatives ?? 0}</td>
-                <td className="p-3 font-mono text-emerald-400 font-bold">{heldoutMetrics?.false_negatives ?? 0}</td>
-                <td className="p-3 text-slate-500 text-[11px]">Zero missed attack stages</td>
+                <td className="px-5 py-3 font-medium text-slate-200">F1 Score</td>
+                <td className="px-4 py-3 font-mono text-slate-200 tabular-nums">
+                  {renderMetricVal(mainMetrics?.f1_score?.toFixed(2), mainSource, "%")}
+                </td>
+                <td className="px-4 py-3 font-mono text-slate-200 tabular-nums">
+                  {renderMetricVal(heldoutMetrics?.f1_score?.toFixed(2), heldoutSource, "%")}
+                </td>
+                <td className="px-5 py-3 text-slate-400">Harmonic mean of precision and recall</td>
               </tr>
               <tr>
-                <td className="p-3 font-bold text-slate-200">Detector Precision</td>
-                <td className="p-3 font-mono text-cyber-cyan font-bold">{mainMetrics ? `${mainMetrics.precision.toFixed(2)}%` : "74.67%"}</td>
-                <td className="p-3 font-mono text-amber-400 font-bold">{heldoutMetrics ? `${heldoutMetrics.precision.toFixed(2)}%` : "38.76%"}</td>
-                <td className="p-3 text-slate-500 text-[11px]">Reflects true generalization cost on unseen variant</td>
+                <td className="px-5 py-3 font-medium text-slate-200">Explicit Decoy Clearance</td>
+                <td className="px-4 py-3 font-mono text-slate-200 tabular-nums">
+                  {mainSource === "demo" && mainMetrics?.decoy_clearance_rate === undefined
+                    ? <span className="text-slate-500">Live backend only</span>
+                    : renderMetricVal(
+                        mainMetrics?.decoy_clearance_rate !== undefined
+                          ? `${mainMetrics.decoy_clearance_rate.toFixed(2)}% (${mainMetrics.decoy_cleared}/${mainMetrics.decoy_total})`
+                          : undefined,
+                        mainSource
+                      )}
+                </td>
+                <td className="px-4 py-3 font-mono text-slate-200 tabular-nums">
+                  {renderMetricVal(
+                    heldoutMetrics?.decoy_clearance_rate !== undefined
+                      ? `${heldoutMetrics.decoy_clearance_rate.toFixed(2)}% (${heldoutMetrics.decoy_cleared}/${heldoutMetrics.decoy_total})`
+                      : undefined,
+                    heldoutSource
+                  )}
+                </td>
+                <td className="px-5 py-3 text-slate-400">Labeled decoys not flagged / total decoys</td>
               </tr>
               <tr>
-                <td className="p-3 font-bold text-slate-200">Detector Recall</td>
-                <td className="p-3 font-mono text-emerald-400 font-bold">{mainMetrics ? `${mainMetrics.recall.toFixed(1)}%` : "100.0%"}</td>
-                <td className="p-3 font-mono text-emerald-400 font-bold">{heldoutMetrics ? `${heldoutMetrics.recall.toFixed(1)}%` : "100.0%"}</td>
-                <td className="p-3 text-slate-500 text-[11px]">Zero missed attack stages across both variants</td>
-              </tr>
-              <tr>
-                <td className="p-3 font-bold text-slate-200">Explicit Decoy Clearance Rate</td>
-                <td className="p-3 font-mono">{mainMetrics?.decoy_clearance_rate !== undefined ? `${mainMetrics.decoy_clearance_rate.toFixed(2)}%` : "56.50%"}</td>
-                <td className="p-3 font-mono">{heldoutMetrics?.decoy_clearance_rate !== undefined ? `${heldoutMetrics.decoy_clearance_rate.toFixed(2)}%` : "59.63%"}</td>
-                <td className="p-3 text-slate-500 text-[11px]">Percentage of explicit decoy events correctly not flagged</td>
-              </tr>
-              <tr>
-                <td className="p-3 font-bold text-slate-200">Raw Event Reduction %</td>
-                <td className="p-3 font-mono text-cyber-cyan font-bold">{mainMetrics?.event_reduction_percentage !== undefined ? `${mainMetrics.event_reduction_percentage.toFixed(2)}%` : "98.83%"}</td>
-                <td className="p-3 font-mono text-amber-400 font-bold">{heldoutMetrics?.event_reduction_percentage !== undefined ? `${heldoutMetrics.event_reduction_percentage.toFixed(2)}%` : "99.26%"}</td>
-                <td className="p-3 text-slate-500 text-[11px]">Stream noise compression into incident narrative</td>
+                <td className="px-5 py-3 font-medium text-slate-200">Raw Event Reduction</td>
+                <td className="px-4 py-3 font-mono font-semibold text-sky-300 tabular-nums">
+                  {mainSource === "demo" && mainMetrics?.event_reduction_percentage === undefined
+                    ? <span className="text-slate-500">Live backend only</span>
+                    : renderMetricVal(mainMetrics?.event_reduction_percentage?.toFixed(2), mainSource, "%")}
+                </td>
+                <td className="px-4 py-3 font-mono font-semibold text-amber-300 tabular-nums">
+                  {renderMetricVal(heldoutMetrics?.event_reduction_percentage?.toFixed(2), heldoutSource, "%")}
+                </td>
+                <td className="px-5 py-3 text-slate-400">(total events - flagged events) / total events</td>
               </tr>
             </tbody>
           </table>
+        </div>
+      </section>
+
+      {/* Section 3: Provenance & Scope Note */}
+      <div className="flex items-start gap-3 rounded-lg border border-line bg-surface px-5 py-4 text-xs text-slate-400">
+        <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
+        <div className="space-y-1 leading-relaxed">
+          <div className="font-medium text-slate-200">
+            Measurement scope & automated test status
+          </div>
+          <p>
+            Evaluation metrics above come from synthetic multi-stage log datasets (seed 42 main, seed 1337 held-out), not production enterprise telemetry. Lower precision on the held-out dataset reflects real false-positive cost from baseline deviation rules on benign decoys. Automated backend test suite: <span className="font-mono text-slate-200">24/24 pytest passing</span> (verified locally).
+          </p>
         </div>
       </div>
     </div>

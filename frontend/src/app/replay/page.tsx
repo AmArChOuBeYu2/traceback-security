@@ -1,55 +1,91 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
-import { analyzeLogs } from "@/lib/api-client";
-import { AttackReplayGraph } from "@/components/investigation/attack-replay-graph";
-import { Play, ArrowLeft, ShieldAlert, Award, ArrowRight } from "lucide-react";
+import { ArrowLeft, Award, RefreshCw, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import type { CorrelatedIncident } from "@/lib/types";
+import { Skeleton } from "@/components/ui/skeleton";
+import { PageHeader } from "@/components/layout/page-header";
+import { DataSourcePill } from "@/components/common/data-source-banner";
+import { AttackReplayGraph } from "@/components/investigation/attack-replay-graph";
+import {
+  type CorrelatedIncident,
+  type DataSource,
+  analyzeLogsWithMeta,
+} from "@/lib/api-client";
 
 export default function ReplayPage() {
   const [incident, setIncident] = useState<CorrelatedIncident | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [dataSource, setDataSource] = useState<DataSource>("unavailable");
+  const [datasetMode, setDatasetMode] = useState<"main" | "heldout" | "upload">("main");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    analyzeLogs().then((data) => {
-      setIncident(data);
+  const loadReplay = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await analyzeLogsWithMeta();
+      setIncident(res.data);
+      setDataSource(res.source);
+      setDatasetMode(res.datasetMode);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to load replay sequence.");
+    } finally {
       setLoading(false);
-    });
+    }
   }, []);
 
-  return (
-    <div className="max-w-[1440px] mx-auto px-4 md:px-6 py-8 space-y-8">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-5">
-        <div>
-          <Badge variant="cyan" className="font-mono text-[10px]">TEMPORAL RECONSTRUCTION</Badge>
-          <h1 className="text-2xl sm:text-3xl font-bold font-mono text-slate-100 mt-1">
-            Attack Replay & Kill-Chain Visualizer
-          </h1>
-        </div>
-        <div className="flex items-center gap-3 font-mono text-xs">
-          <Button asChild variant="outline" size="sm" className="border-slate-800 text-slate-300">
-            <Link href="/incidents">
-              <ArrowLeft className="w-3.5 h-3.5 mr-1.5" /> Back to Incidents
-            </Link>
-          </Button>
-          <Button asChild size="sm" className="bg-cyber-cyan text-slate-950 font-bold hover:bg-cyber-cyan/90">
-            <Link href="/scorecard">
-              <Award className="w-3.5 h-3.5 mr-1.5" /> View Scorecard
-            </Link>
-          </Button>
-        </div>
-      </div>
+  useEffect(() => {
+    loadReplay();
+  }, [loadReplay]);
 
-      {/* Replay Graph Component */}
-      {incident?.replay_steps && incident.replay_steps.length > 0 ? (
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Investigation"
+        title="Attack Timeline & Replay"
+        description="Step through correlated detections chronologically, toggle grouping for repetitive bursts, and inspect underlying raw log evidence at each stage."
+        actions={
+          <>
+            <DataSourcePill source={dataSource} datasetMode={datasetMode} />
+            <Button variant="outline" size="sm" onClick={loadReplay} disabled={loading}>
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+              Refresh
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/incidents">
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Incidents
+              </Link>
+            </Button>
+            <Button asChild size="sm">
+              <Link href="/scorecard">
+                <Award className="h-3.5 w-3.5" />
+                Scorecard
+              </Link>
+            </Button>
+          </>
+        }
+      />
+
+      {error && (
+        <div className="flex items-start gap-2.5 rounded-lg border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {loading ? (
+        <div className="space-y-4">
+          <Skeleton className="h-28 w-full rounded-lg" />
+          <Skeleton className="h-96 w-full rounded-lg" />
+        </div>
+      ) : incident?.replay_steps && incident.replay_steps.length > 0 ? (
         <AttackReplayGraph steps={incident.replay_steps} />
       ) : (
-        <div className="p-12 text-center border border-slate-800 rounded-xl font-mono text-slate-400">
-          {loading ? "Loading replay steps..." : "No replay steps available."}
+        <div className="rounded-lg border border-line bg-surface p-12 text-center text-xs text-slate-400">
+          No attack replay steps were generated for the active dataset.
         </div>
       )}
     </div>

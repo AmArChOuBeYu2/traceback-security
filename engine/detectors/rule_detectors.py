@@ -56,6 +56,17 @@ class PasswordSprayDetector(BaseDetector):
         return findings
 
 
+def _parse_ts(ts: str):
+    if not ts:
+        return None
+    for fmt in ("%Y-%m-%d %H:%M:%S.%f UTC", "%Y-%m-%d %H:%M:%S UTC", "%Y-%m-%dT%H:%M:%SZ"):
+        try:
+            return datetime.strptime(ts.strip(), fmt)
+        except ValueError:
+            continue
+    return None
+
+
 class SuccessAfterFailuresDetector(BaseDetector):
     """
     2. SUCCESS AFTER FAILURES DETECTOR
@@ -88,6 +99,13 @@ class SuccessAfterFailuresDetector(BaseDetector):
                     ip_user_failures.setdefault(key, []).append(evt)
                 elif evt.outcome == "SUCCESS":
                     failures = ip_user_failures.get(key, [])
+                    succ_ts = _parse_ts(evt.ts)
+                    if succ_ts is not None:
+                        window = timedelta(minutes=self.window_minutes)
+                        failures = [
+                            f for f in failures
+                            if (_parse_ts(f.ts) is None) or (timedelta(0) <= (succ_ts - _parse_ts(f.ts)) <= window)
+                        ]
                     if len(failures) >= self.failure_threshold:
                         evidence_ids = [f.id for f in failures] + [evt.id]
                         findings.append(
@@ -115,6 +133,9 @@ class ImpossibleTravelDetector(BaseDetector):
     3. IMPOSSIBLE TRAVEL / NEW GEO DETECTOR
     Detects implausible geographical transitions or first-seen anomaly locations.
     """
+
+    def __init__(self, max_window_hours: int = 6):
+        self.max_window_hours = max_window_hours
 
     @property
     def rule_id(self) -> str:
@@ -148,21 +169,26 @@ class ImpossibleTravelDetector(BaseDetector):
             elif evt.user and evt.country:
                 history = user_country_history.setdefault(evt.user, [])
                 if history and history[-1].country != evt.country:
-                    # Check timestamp difference if available
-                    findings.append(
-                        Finding(
-                            id=f"FND-GEO-{finding_counter:03d}",
-                            rule=self.rule_id,
-                            rule_name=self.rule_name,
-                            entity_type="USER",
-                            entity=evt.user,
-                            severity="MEDIUM",
-                            stage="3_impossible_travel",
-                            event_ids=[history[-1].id, evt.id],
-                            detail=f"Rapid location change for user {evt.user} from {history[-1].country} to {evt.country}.",
+                    prev_ts = _parse_ts(history[-1].ts)
+                    curr_ts = _parse_ts(evt.ts)
+                    within_window = True
+                    if prev_ts is not None and curr_ts is not None:
+                        within_window = abs(curr_ts - prev_ts) <= timedelta(hours=self.max_window_hours)
+                    if within_window:
+                        findings.append(
+                            Finding(
+                                id=f"FND-GEO-{finding_counter:03d}",
+                                rule=self.rule_id,
+                                rule_name=self.rule_name,
+                                entity_type="USER",
+                                entity=evt.user,
+                                severity="MEDIUM",
+                                stage="3_impossible_travel",
+                                event_ids=[history[-1].id, evt.id],
+                                detail=f"Rapid location change for user {evt.user} from {history[-1].country} to {evt.country}.",
+                            )
                         )
-                    )
-                    finding_counter += 1
+                        finding_counter += 1
                 history.append(evt)
 
         return findings
@@ -241,21 +267,20 @@ class PrivilegeEscalationDetector(BaseDetector):
         for evt in events:
             raw_lower = evt.raw.lower()
             if evt.action == "SUDO_EXECUTE" or any(kw in raw_lower for kw in sensitive_keywords):
-                if evt.is_attack:
-                    findings.append(
-                        Finding(
-                            id=f"FND-PRIV-{finding_counter:03d}",
-                            rule=self.rule_id,
-                            rule_name=self.rule_name,
-                            entity_type="HOST",
-                            entity=evt.host or "prod-bastion-01",
-                            severity="HIGH",
-                            stage="4_privilege_escalation",
-                            event_ids=[evt.id],
-                            detail=f"Sensitive command / privilege escalation detected on {evt.host}: {evt.raw}",
-                        )
+                findings.append(
+                    Finding(
+                        id=f"FND-PRIV-{finding_counter:03d}",
+                        rule=self.rule_id,
+                        rule_name=self.rule_name,
+                        entity_type="HOST",
+                        entity=evt.host or "unknown_host",
+                        severity="HIGH",
+                        stage="4_privilege_escalation",
+                        event_ids=[evt.id],
+                        detail=f"Sensitive command / privilege escalation detected on {evt.host}: {evt.raw}",
                     )
-                    finding_counter += 1
+                )
+                finding_counter += 1
 
         return findings
 
@@ -290,22 +315,23 @@ class ExfiltrationOutlierDetector(BaseDetector):
 
         median = np.median(bytes_list)
         mad = np.median(np.abs(bytes_list - median))
-        
-        # Avoid division by zero
-        if mad == 0:
-            mad = 1.0
 
         exfil_events: List[UnifiedEvent] = []
         for evt in events:
             if evt.bytes_out > 0:
-                robust_z = (0.6745 * (evt.bytes_out - median)) / mad
-                if robust_z >= self.z_score_threshold or evt.action == "EXFILTRATE":
+                if mad > 0:
+                    robust_z = (0.6745 * (evt.bytes_out - median)) / mad
+                    is_outlier = robust_z >= self.z_score_threshold
+                else:
+                    # Avoid false positives on tiny differences when all baseline transfers are identical
+                    is_outlier = evt.bytes_out >= max(median * 10.0, 1024 * 1024)
+                if is_outlier or evt.action == "EXFILTRATE":
                     exfil_events.append(evt)
 
         if exfil_events:
             ev_ids = [e.id for e in exfil_events]
             total_bytes = sum(e.bytes_out for e in exfil_events)
-            target_host = exfil_events[0].host or "prod-db-01"
+            target_host = exfil_events[0].host or "unknown_host"
             
             findings.append(
                 Finding(

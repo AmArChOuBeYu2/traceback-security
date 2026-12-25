@@ -5,9 +5,10 @@ from app.services.detectors import DeterministicDetectors
 from app.services.gemini_narrative import GeminiNarrativeService
 
 
-def test_gemini_deterministic_fallback_when_no_key():
-    """Verify that GeminiNarrativeService falls back cleanly when GEMINI_API_KEY is not set."""
-    os.environ["GEMINI_API_KEY"] = ""
+def test_gemini_deterministic_fallback_when_no_key(monkeypatch):
+    """Verify that GeminiNarrativeService falls back cleanly when no LLM API keys are set."""
+    monkeypatch.setenv("OPENROUTER_API_KEY", "")
+    monkeypatch.setenv("GEMINI_API_KEY", "")
     logs = generate_benchmark_52k_dataset()
     normalized = LogNormalizer.normalize_batch(logs)
     alerts, _ = DeterministicDetectors.analyze_logs(normalized)

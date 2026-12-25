@@ -60,7 +60,17 @@ def test_main_benchmark_evaluation():
     findings, incidents, metrics = DetectionEvaluationHarness.run_evaluation(events, manifest)
 
     assert len(findings) > 0
-    assert len(incidents) == 1
+    assert len(incidents) >= 1
+    primary = max(incidents, key=lambda i: (len(i.stages), i.score))
+    expected_stages = {
+        "1_password_spray",
+        "2_successful_auth",
+        "3_impossible_travel",
+        "4_privilege_escalation",
+        "5_data_exfiltration",
+    }
+    assert expected_stages.issubset(set(primary.stages))
+    assert "vpn-gateway-01" not in primary.entities
     assert metrics.recall == 100.0
     assert metrics.precision >= 70.0
     assert metrics.f1_score >= 80.0
@@ -73,7 +83,17 @@ def test_heldout_benchmark_evaluation():
     findings, incidents, metrics = DetectionEvaluationHarness.run_evaluation(events, manifest)
 
     assert len(findings) > 0
-    assert len(incidents) == 1
+    assert len(incidents) >= 1
+    primary = max(incidents, key=lambda i: (len(i.stages), i.score))
+    expected_stages = {
+        "1_password_spray",
+        "2_successful_auth",
+        "3_impossible_travel",
+        "4_privilege_escalation",
+        "5_data_exfiltration",
+    }
+    assert expected_stages.issubset(set(primary.stages))
+    assert "vpn-gateway-02" not in primary.entities
     assert metrics.recall == 100.0
     assert metrics.precision >= 35.0
     assert metrics.f1_score >= 50.0

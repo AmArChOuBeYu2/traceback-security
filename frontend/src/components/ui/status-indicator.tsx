@@ -10,40 +10,25 @@ interface StatusIndicatorProps {
 }
 
 export function StatusIndicator({ status, label, className }: StatusIndicatorProps) {
-  const isOk = status === "ok";
-  const isErr = status === "error";
-  const isLoad = status === "loading";
-
   return (
-    <div className={cn("inline-flex items-center gap-2 font-mono text-xs", className)}>
-      <span className="relative flex h-2.5 w-2.5">
-        {isOk && (
-          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyber-emerald opacity-75" />
+    <div className={cn("inline-flex items-center gap-1.5 text-[11px] font-medium", className)}>
+      <span
+        className={cn(
+          "inline-block h-1.5 w-1.5 rounded-full shrink-0",
+          status === "ok" && "bg-emerald-400",
+          status === "error" && "bg-rose-400",
+          status === "loading" && "bg-sky-400 animate-pulse",
+          status === "idle" && "bg-amber-400"
         )}
-        {isErr && (
-          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyber-red opacity-75" />
-        )}
-        {isLoad && (
-          <span className="animate-spin absolute inline-flex h-full w-full rounded-full border-2 border-cyber-cyan border-t-transparent" />
-        )}
-        <span
-          className={cn(
-            "relative inline-flex rounded-full h-2.5 w-2.5",
-            isOk && "bg-cyber-emerald shadow-[0_0_8px_#02c39a]",
-            isErr && "bg-cyber-red shadow-[0_0_8px_#ff0055]",
-            isLoad && "bg-cyber-cyan shadow-[0_0_8px_#00f3ff]",
-            status === "idle" && "bg-slate-600"
-          )}
-        />
-      </span>
+      />
       {label && (
         <span
           className={cn(
-            "tracking-wider uppercase font-semibold",
-            isOk && "text-cyber-emerald",
-            isErr && "text-cyber-red",
-            isLoad && "text-cyber-cyan",
-            status === "idle" && "text-slate-400"
+            "tracking-wide",
+            status === "ok" && "text-emerald-300",
+            status === "error" && "text-rose-300",
+            status === "loading" && "text-sky-300",
+            status === "idle" && "text-amber-300"
           )}
         >
           {label}

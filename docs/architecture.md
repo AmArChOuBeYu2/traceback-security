@@ -34,11 +34,11 @@ flowchart TD
 ### 3. Deterministic Detectors (`app.services.detectors`)
 - Runs 6 zero-hallucination rule detectors:
   1. **SSH Brute Force** (`RULE-T1110`): Detects high-velocity authentication failures from single source IP across accounts.
-  2. **Success After Failures** (`RULE-T1078`): Identifies authenticated logins immediately following brute-force sequences.
-  3. **Privilege Escalation & Mimikatz** (`RULE-T1078`): Flag sudo elevations and in-memory credential harvesting commands.
+  2. **Success After Failures** (`RULE-T1078-AUTH`): Identifies authenticated logins immediately following brute-force sequences.
+  3. **Privilege Escalation & Mimikatz** (`RULE-T1548`): Flags sudo elevations and in-memory credential harvesting commands.
   4. **SSH Lateral Movement** (`RULE-T1021`): Detects SSH pivots between internal hosts (e.g., bastion → database cluster).
-  5. **Data Staging** (`RULE-T1074`): Flags large file archives and mysqldumps in temporary paths (`/tmp/customer_vault.dump`).
-  6. **DNS Exfiltration** (`RULE-T1071.004`): Identifies high-frequency encoded TXT query tunneling toward C2 domains.
+  5. **Data Staging** (`RULE-T1074`): Flags large file archives and mysqldumps in temporary paths (`/tmp/`).
+  6. **DNS Exfiltration** (`RULE-T1071`): Identifies encoded TXT query tunneling toward suspicious exfiltration domains.
 
 ### 4. Incident Correlator (`app.services.correlator`)
 - Merges related alerts by matching overlapping entities (user, source IP, hostname), temporal windows, and MITRE attack stages.
